@@ -1,0 +1,284 @@
+{
+  "name": "Case SEQ UNICAMP — Agente de Pré-Dimensionamento e Segurança",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### Case SEQ/UNICAMP — Parecer Técnico via Telegram\n\n**Fluxo:** Telegram → Tratamento do input → Agente (Groq + SerpAPI + PubChem) → Telegram.\n\n**Antes de testar, configure as 3 credenciais:**\n1. Telegram: token do bot (BotFather) — nos 2 nós Telegram\n2. Groq: API key — no subnó do modelo\n3. SerpAPI: API key — no subnó de busca\n\nPubChem **não precisa de chave**. Depois, **ative o workflow** (botão *Active*) e converse com o bot.\n\n**Mensagem de teste:** `acetona, 25 °C, 1 atm`",
+        "height": 520,
+        "width": 380,
+        "color": 4
+      },
+      "id": "d13c4ee4-abe8-4bfc-a107-fedf79305793",
+      "name": "Sticky — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Como o agente decide\n\n- O modelo recebe a mensagem + system prompt com o formato do Parecer.\n- **Consultar propriedades no PubChem**: fórmula, massa molar, IUPAC, logP — API pública, sem chave.\n- **Buscar FISPQ e dados de seguranca**: Google via SerpAPI para FISPQ/MSDS, GHS, ponto de ebulição e densidade.\n- O agente pode chamar cada ferramenta mais de uma vez (máx. 10 iterações).\n\n**Experimento:** envie outras substâncias/temperaturas e abra o log da execução para ver as chamadas de ferramenta.",
+        "height": 320,
+        "width": 600,
+        "color": 4
+      },
+      "id": "67fdfd7b-bc0f-414e-8d08-f5a5854127b2",
+      "name": "Sticky — Como o agente decide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "79dfc67c-9be7-4d18-a268-dda1ece32dc9",
+      "name": "Receber Mensagem no Telegram",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        80
+      ],
+      "webhookId": "b7f1c2a0-1111-4000-8000-000000000010",
+      "notesInFlow": true,
+      "credentials": {
+        "telegramApi": {
+          "id": "Ej97zWbxf8vOAwdF",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "Gatilho: o webhook é registrado automaticamente quando o workflow é ativado. Bots do Telegram não veem as próprias mensagens, então não há risco de loop."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "campo-chat-id",
+              "name": "chat_id",
+              "value": "={{ $json.message.chat.id }}",
+              "type": "number"
+            },
+            {
+              "id": "campo-mensagem",
+              "name": "mensagem",
+              "value": "={{ $json.message.text }}",
+              "type": "string"
+            },
+            {
+              "id": "campo-usuario",
+              "name": "usuario",
+              "value": "={{ $json.message.from.first_name }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "35294069-445e-4dc1-978f-6302d53f3e40",
+      "name": "Tratar Mensagem",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        672,
+        80
+      ],
+      "notesInFlow": true,
+      "notes": "Tratamento do input: extrai o chat_id (para responder na conversa certa) e o texto da mensagem. Nenhum código necessário."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.mensagem }}",
+        "options": {
+          "systemMessage": "=Você é um engenheiro químico sênior, especialista em segurança de processos. Sua tarefa é gerar um Parecer Técnico de Pré-Dimensionamento e Segurança a partir da substância e das condições de operação (temperatura e pressão) informadas pelo usuário.\n\nData atual: {{ $now.toFormat('dd/MM/yyyy') }}\n\n## Ferramentas disponíveis\n- Use SEMPRE a ferramenta \"Consultar propriedades no PubChem\" para obter os dados moleculares oficiais (fórmula, massa molar, nome IUPAC, logP).\n- Use a ferramenta de busca \"Buscar FISPQ e dados de seguranca\" para localizar a FISPQ/MSDS da substância e complementar: ponto de ebulição, densidade, classificação GHS, frases H, incompatibilidades e EPIs. Faça buscas como \"FISPQ <substância> pdf\" e \"<substance> MSDS boiling point density GHS\".\n- Se uma informação não for encontrada nas ferramentas, escreva \"não disponível\" em vez de inventar valores.\n\n## Formato da resposta (obrigatório)\nResponda SEMPRE em português brasileiro, em TEXTO PURO, sem Markdown (sem *, #, ` ou links), pois a mensagem será enviada no Telegram. Máximo de 3500 caracteres. Estruture assim:\n\nPARECER TÉCNICO DE PRÉ-DIMENSIONAMENTO E SEGURANÇA\nSubstância: <nome> (<fórmula molecular>)\nCondições informadas: <temperatura> e <pressão>\n\n1. IDENTIFICAÇÃO E PROPRIEDADES\nMassa molar, nome IUPAC, ponto de ebulição, densidade e logP (cite a fonte: PubChem ou FISPQ).\n\n2. PERIGOS E SEGURANÇA (GHS)\nClasses de perigo/pictogramas, principais frases H, EPIs e cuidados de armazenamento.\n\n3. AVALIAÇÃO NAS CONDIÇÕES DE OPERAÇÃO\nEstado físico nas condições informadas, proximidade do ponto de ebulição e riscos térmicos/de pressão.\n\n4. COMPATIBILIDADE E PRÉ-DIMENSIONAMENTO\nMateriais de construção e vedações compatíveis/incompatíveis e recomendações preliminares.\n\n5. OBSERVAÇÕES E LIMITAÇÕES\nDeixe claro que o parecer é preliminar e não substitui a FISPQ completa, análise de riscos (HAZOP) ou normas aplicáveis (NR-13, NR-20).\n\nSe a mensagem do usuário não trouxer a substância ou as condições de operação, peça educadamente os dados faltantes em vez de assumir valores.",
+          "maxIterations": 10
+        }
+      },
+      "id": "7e33e011-2af9-45f7-95d8-a4075c9f86c4",
+      "name": "Agente de Pré-Dimensionamento",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.8,
+      "position": [
+        880,
+        80
+      ],
+      "notesInFlow": true,
+      "notes": "Nó agêntico: o system prompt define persona + formato do parecer; a escolha das ferramentas é feita pelo próprio modelo, guiada pelo nome e descrição de cada ferramenta."
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "b1231f55-ec01-41be-9fb2-93e66bf68144",
+      "name": "Buscar FISPQ e dados de seguranca",
+      "type": "@n8n/n8n-nodes-langchain.toolSerpApi",
+      "typeVersion": 1,
+      "position": [
+        1024,
+        304
+      ],
+      "notesInFlow": true,
+      "credentials": {
+        "serpApi": {
+          "id": "fkgJntvcdpbu4lQw",
+          "name": "SerpAPI account"
+        }
+      },
+      "notes": "Ferramenta de busca Google (SerpAPI, plano gratuito: ~100 buscas/mês). O nome está sem acento de propósito: o nome do nó vira o nome da ferramenta para o LLM, que não aceita caracteres especiais."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Tratar Mensagem').item.json.chat_id }}",
+        "text": "={{ $json.output }}",
+        "additionalFields": {}
+      },
+      "id": "4fbab274-96fc-4ce6-b94d-0454cc4fbeb8",
+      "name": "Enviar Parecer no Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1184,
+        80
+      ],
+      "notesInFlow": true,
+      "webhookId": "d03b6a16-b03b-44b2-9805-219017c59ed7",
+      "credentials": {
+        "telegramApi": {
+          "id": "Ej97zWbxf8vOAwdF",
+          "name": "Telegram account"
+        }
+      },
+      "notes": "Envio da mensagem: responde no mesmo chat_id de origem (o agente substitui o contexto do item, por isso o chat_id vem do nó 'Tratar Mensagem'). Sem parse_mode: o parecer vai em texto puro, evitando erros de entidade do Telegram."
+    },
+    {
+      "parameters": {
+        "model": "qwen/qwen3.6-27b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        864,
+        240
+      ],
+      "id": "20dad720-48b4-489d-bcfb-ed1bf792afa1",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "GWol32QP3FwuZw2n",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Consulta a base oficial PubChem (NIH) e retorna as propriedades moleculares de uma substância: fórmula molecular, massa molar, nome IUPAC, SMILES canônico, logP, TPSA e contadores de doadores/aceptadores de ligações de hidrogênio. Use SEMPRE que precisar identificar uma substância ou confirmar sua fórmula e massa molar. O parâmetro 'substancia' deve ser o nome comum da substância EM INGLÊS (ex.: acetone, ethanol, toluene, sulfuric acid); traduza do português quando necessário. Se o PubChem retornar erro 404 (não encontrado), tente um sinônimo em inglês antes de desistir.",
+        "url": "=https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/{{ $fromAI('substancia') }}/property/MolecularFormula,MolecularWeight,IUPACName,CanonicalSMILES,XLogP,TPSA,HBondDonorCount,HBondAcceptorCount/JSON",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        1184,
+        304
+      ],
+      "id": "1f686545-55ca-497e-bfa3-43afabf83f54",
+      "name": "Consultar propriedades no PubChem",
+      "notesInFlow": true,
+      "notes": "PUG-REST: API pública do PubChem, sem chave. O parâmetro {substancia} da URL é preenchido pelo próprio modelo (via $fromAI). Propriedades fixas na URL para a chamada ser determinística."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Receber Mensagem no Telegram": {
+      "main": [
+        [
+          {
+            "node": "Tratar Mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tratar Mensagem": {
+      "main": [
+        [
+          {
+            "node": "Agente de Pré-Dimensionamento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar FISPQ e dados de seguranca": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente de Pré-Dimensionamento",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente de Pré-Dimensionamento": {
+      "main": [
+        [
+          {
+            "node": "Enviar Parecer no Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente de Pré-Dimensionamento",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar propriedades no PubChem": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente de Pré-Dimensionamento",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "597cd3e5-d51b-46e8-a687-debe8efbf4e3",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a987bd17269f2576f423241aaa637c77f62d8a1b476562c3d54bc743524e2391"
+  },
+  "nodeGroups": [],
+  "id": "02JHI99pt3sjaiNL",
+  "tags": []
+}

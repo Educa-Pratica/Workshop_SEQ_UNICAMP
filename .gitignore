@@ -6,6 +6,10 @@ __pycache__/
 # C extensions
 *.so
 
+# Agents
+AGENTS.md
+AGENTES.md
+
 # Distribution / packaging
 .Python
 build/
